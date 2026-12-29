@@ -300,13 +300,35 @@ public class EditorRegressionInstrumentation extends Instrumentation {
             check(app.notebooks.isEmpty(),"notebooks not deleted");boolean found=false;for(MainActivity.Note n:app.notes){check(n.notebookId.isEmpty(),"deleted notebook reference retained");if(n.text.equals("记本回归测试"))found=true;}check(found,"deleting notebook deleted its note");
         });
     }
+    void checkEditorPageScroll(boolean linearMode){
+        main(()->{
+            app.note=first;app.previewMode=false;app.isLinear=linearMode;app.buildEditor();
+            check(app.editorPageScroll!=null,"editor page has no shared scroll container");
+            check(app.body.getParent()==app.editorPageScroll,"editor metadata is outside scroll content");
+            check(app.body.findViewWithTag("note-created-at-row")!=null,"creation date is missing from editor scroll");
+            check(app.body.findViewWithTag("editor-tag-chips")!=null,"tags are missing from editor scroll");
+            check(app.top.getParent()==app.root,"title toolbar is not fixed outside the scroll");
+            if(!linearMode)check(app.boardScroll==app.editorPageScroll,"board still uses an independent nested scroll");
+        });
+        int[] before=new int[2],titleBefore=new int[2];
+        main(()->{app.editorPageScroll.scrollTo(0,0);app.body.findViewWithTag("note-created-at-row").getLocationOnScreen(before);app.top.getLocationOnScreen(titleBefore);});
+        main(()->{
+            app.editorPageScroll.scrollTo(0,100);
+            int moved=app.editorPageScroll.getScrollY();
+            int[] after=new int[2],titleAfter=new int[2];
+            app.body.findViewWithTag("note-created-at-row").getLocationOnScreen(after);app.top.getLocationOnScreen(titleAfter);
+            check(after[1]==before[1]-moved,"creation date did not move with editor scroll");
+            check(titleAfter[1]==titleBefore[1],"editor title toolbar moved with content");
+        });
+    }
     void previewRegression() {
+        checkEditorPageScroll(true);checkEditorPageScroll(false);
         main(()->{
             app.note=first;app.isLinear=true;app.note.text="预览内容保持只读";app.previewMode=false;app.buildEditor();
             app.togglePreviewMode();check(app.previewMode&&app.linear==null,"preview still exposes an editable text field");
             check(app.content.getChildAt(0) instanceof android.widget.ScrollView,"preview is not scrollable");
             android.widget.ScrollView scroll=(android.widget.ScrollView)app.content.getChildAt(0);
-            android.view.ViewGroup page=(android.view.ViewGroup)scroll.getChildAt(0);TextView body=(TextView)page.getChildAt(0);
+            android.view.ViewGroup page=(android.view.ViewGroup)scroll.getChildAt(0);TextView body=page.findViewWithTag("note-preview-body");
             check(body.getText().toString().equals("预览内容保持只读"),"preview text does not match the note");
             android.view.MotionEvent down=android.view.MotionEvent.obtain(10,10,android.view.MotionEvent.ACTION_DOWN,dp(24),dp(24),0);
             android.view.MotionEvent up=android.view.MotionEvent.obtain(10,20,android.view.MotionEvent.ACTION_UP,dp(24),dp(24),0);
