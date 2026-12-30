@@ -221,6 +221,7 @@ public class EditorRegressionInstrumentation extends Instrumentation {
                 check(app.trash.isEmpty() && app.notes.contains(first) && app.screen == 8, "batch restore failed");
             });
             deleteTagAndNotesRegression();
+            batchDeleteTagsRegression();
             allFeaturesOpenRegression();
             previewRegression();
             notebookRegression();
@@ -346,6 +347,53 @@ public class EditorRegressionInstrumentation extends Instrumentation {
             check(app.pinnedLabels.contains("父标签"),"undo did not restore pinned tag");
             check(app.notes.contains(tagged)&&tagged.tags.contains("父标签/子标签")&&!app.trash.contains(tagged),"undo did not restore tagged note");
             check(app.screen==0,"undo navigated away from home");
+        });
+    }
+    void dispatchTagRowTap(android.view.View view){long now=android.os.SystemClock.uptimeMillis();view.dispatchTouchEvent(android.view.MotionEvent.obtain(now,now,android.view.MotionEvent.ACTION_DOWN,dp(20),dp(20),0));view.dispatchTouchEvent(android.view.MotionEvent.obtain(now,now,android.view.MotionEvent.ACTION_UP,dp(20),dp(20),0));}
+    void tapDrawerTagRow(String label){for(int i=0;i<app.sideTagAdapter.getCount();i++){android.view.View v=app.sideTagAdapter.getView(i,null,null);if(v instanceof MainActivity.DrawerTagRow&&label.equals(((MainActivity.DrawerTagRow)v).label)){dispatchTagRowTap(((MainActivity.DrawerTagRow)v).foreground);return;}}throw new AssertionError("drawer tag row missing: "+label);}
+    void batchDeleteTagsRegression(){
+        main(()->{
+            app.buildHome();
+            app.labels.clear();app.labels.addAll(Arrays.asList("甲","甲/子","乙","丙"));
+            app.pinnedLabels.clear();app.collapsedLabelFolders.clear();
+            app.notes.clear();app.trash.clear();
+            MainActivity.Note a=app.new Note();a.title="甲笔记";a.tags.add("甲/子");app.notes.add(a);
+            MainActivity.Note b=app.new Note();b.title="乙笔记";b.tags.add("乙");app.notes.add(b);
+            MainActivity.Note c=app.new Note();c.title="丙笔记";c.tags.add("丙");app.notes.add(c);
+            app.persist();app.buildHome();
+            app.showDrawer();
+            TextView multi=app.sideDrawerOverlay.findViewWithTag("tag-multi-select");
+            check(multi!=null,"drawer multi-select button missing");
+            multi.performClick();
+            check(app.tagSelectionMode&&app.selectedTags.isEmpty(),"tag selection mode did not start");
+            check(app.sideDrawerOverlay.findViewWithTag("tag-selection-count")!=null,"tag selection bar missing");
+            tapDrawerTagRow("甲");
+            check(app.selectedTags.contains("甲"),"tapping tag row did not select it; selected="+app.selectedTags+" selectionMode="+app.tagSelectionMode);
+            tapDrawerTagRow("甲/子");
+            check(app.selectedTags.contains("甲/子"),"tapping second tag row did not select it");
+            TextView selectAll=app.sideDrawerOverlay.findViewWithTag("tag-selection-all");
+            check(!app.selectAllTags(),"select all state was wrong before selecting all");
+            selectAll.performClick();
+            check(app.selectAllTags()&&app.selectedTags.size()==4,"select all failed");
+            selectAll.performClick();
+            check(app.selectedTags.isEmpty(),"deselect all failed");
+            app.selectedTags.addAll(Arrays.asList("甲","乙"));
+            app.deleteTags(new ArrayList<>(app.selectedTags),false);
+            check(!app.tagSelectionMode&&app.sideDrawerOverlay==null,"drawer not closed after batch delete");
+            check(app.screen==0,"batch delete navigated away from home");
+            check(app.labels.equals(Arrays.asList("丙")),"selected tags or child tag survived batch delete");
+            check(app.notes.size()==3&&!app.notes.get(0).tags.contains("甲/子")&&!app.notes.get(1).tags.contains("乙"),"tag-only batch delete should keep notes but remove their tags");
+            check(app.undoSnackbar!=null,"batch delete undo missing");
+            ((android.view.ViewGroup)app.undoSnackbar).getChildAt(1).performClick();
+            check(app.labels.equals(Arrays.asList("甲","甲/子","乙","丙")),"batch undo did not restore tag order");
+            check(app.notes.get(0).tags.contains("甲/子")&&app.notes.get(1).tags.contains("乙"),"batch undo did not restore note tags");
+            app.showDrawer();app.setTagSelectionMode(true);
+            app.selectedTags.addAll(Arrays.asList("甲","丙"));
+            app.deleteTags(new ArrayList<>(app.selectedTags),true);
+            check(app.labels.equals(Arrays.asList("乙")),"batch delete with notes left unexpected tags");
+            check(app.notes.size()==1&&app.notes.get(0).tags.contains("乙"),"batch delete with notes affected wrong notes");
+            check(app.trash.size()==2,"batch delete with notes did not trash the right notes");
+            check(app.screen==0,"batch delete with notes navigated away from home");
         });
     }
     void allFeaturesOpenRegression(){
