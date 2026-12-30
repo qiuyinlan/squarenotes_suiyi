@@ -220,6 +220,8 @@ public class EditorRegressionInstrumentation extends Instrumentation {
                 check(app.trashRestoreButton.isEnabled(), "selected trash restore disabled"); app.trashRestoreButton.performClick();
                 check(app.trash.isEmpty() && app.notes.contains(first) && app.screen == 8, "batch restore failed");
             });
+            deleteTagAndNotesRegression();
+            allFeaturesOpenRegression();
             previewRegression();
             notebookRegression();
             result.putString("stream", "PASS: editor regression, notebook creation/rename/color/multi-select/delete, note assignment, combined walk filters, backup round trip and legacy defaults\n");
@@ -319,6 +321,40 @@ public class EditorRegressionInstrumentation extends Instrumentation {
             app.body.findViewWithTag("note-created-at-row").getLocationOnScreen(after);app.top.getLocationOnScreen(titleAfter);
             check(after[1]==before[1]-moved,"creation date did not move with editor scroll");
             check(titleAfter[1]==titleBefore[1],"editor title toolbar moved with content");
+        });
+    }
+    void deleteTagAndNotesRegression(){
+        main(()->{
+            app.buildHome();
+            app.labels.clear();app.labels.addAll(Arrays.asList("父标签","父标签/子标签","无关标签"));
+            app.pinnedLabels.clear();app.pinnedLabels.add("父标签");app.collapsedLabelFolders.clear();
+            app.notes.clear();app.trash.clear();
+            MainActivity.Note tagged=app.new Note();tagged.title="删除回归笔记";tagged.tags.add("父标签/子标签");app.notes.add(tagged);
+            MainActivity.Note other=app.new Note();other.title="保留笔记";other.tags.add("无关标签");app.notes.add(other);
+            app.persist();app.buildHome();
+            check(app.screen==0,"delete regression did not start on home");
+            check(app.tagNoteCount("父标签")==1,"scope note count before delete was wrong");
+            app.deleteTagAndNotes("父标签");
+            check(app.screen==0,"deleting tag and notes navigated away from home");
+            check(!app.labels.contains("父标签")&&!app.labels.contains("父标签/子标签"),"parent tag or child tag survived deletion");
+            check(app.labels.contains("无关标签"),"unrelated tag was deleted");
+            check(!app.notes.contains(tagged)&&app.trash.contains(tagged),"tagged note was not moved to trash");
+            check(app.notes.size()==1&&app.notes.contains(other),"unrelated note was affected");
+            check(app.undoSnackbar!=null,"undo snackbar was not shown");
+            ((android.view.ViewGroup)app.undoSnackbar).getChildAt(1).performClick();
+            check(app.labels.indexOf("父标签")==0&&app.labels.indexOf("父标签/子标签")==1,"undo did not restore tag order");
+            check(app.pinnedLabels.contains("父标签"),"undo did not restore pinned tag");
+            check(app.notes.contains(tagged)&&tagged.tags.contains("父标签/子标签")&&!app.trash.contains(tagged),"undo did not restore tagged note");
+            check(app.screen==0,"undo navigated away from home");
+        });
+    }
+    void allFeaturesOpenRegression(){
+        main(()->{
+            check(app.proMemberActive,"pro features are not enabled by default");
+            app.buildHome();
+            app.setWalkFilter(1);check(app.screen==6&&app.walkFilter==1,"recent seven days filter was gated");
+            app.setWalkFilter(2);check(app.screen==6&&app.walkFilter==2,"month filter was gated");
+            app.buildHome();
         });
     }
     void previewRegression() {
